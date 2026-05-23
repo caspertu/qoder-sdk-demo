@@ -1,48 +1,92 @@
 import asyncio
 import os
+from typing import Any, Protocol
 
 from openai import AsyncOpenAI
+from prompt_toolkit import PromptSession
+from prompt_toolkit.formatted_text import HTML
+from prompt_toolkit.history import FileHistory
+from prompt_toolkit.patch_stdout import patch_stdout
+from rich.console import Console
 
 EXIT_COMMANDS = {"exit", "quit"}
+DEFAULT_HISTORY_FILE = ".deepseek-chat-history"
+HISTORY_FILE_ENV = "DEEPSEEK_CHAT_HISTORY"
+PROMPT = HTML("<ansicyan><b>You:</b></ansicyan> ")
 
 
-async def run_chat_shell(client: AsyncOpenAI, model: str = "deepseek-chat") -> None:
-    print("DeepSeek Chat Shell. Type 'exit' or 'quit' to leave.")
-    messages: list[dict] = []
+class PromptSessionLike(Protocol):
+    async def prompt_async(self, *args: Any, **kwargs: Any) -> str:
+        pass
+
+
+def create_prompt_session() -> PromptSession[str]:
+    history_file = os.environ.get(HISTORY_FILE_ENV, DEFAULT_HISTORY_FILE)
+    return PromptSession(history=FileHistory(history_file))
+
+
+def chunk_content(chunk: Any) -> str:
+    if not getattr(chunk, "choices", None):
+        return ""
+
+    delta = getattr(chunk.choices[0], "delta", None)
+    return getattr(delta, "content", None) or ""
+
+
+async def run_chat_shell(
+    client: AsyncOpenAI,
+    model: str = "deepseek-chat",
+    session: PromptSessionLike | None = None,
+    console: Console | None = None,
+) -> None:
+    session = session or create_prompt_session()
+    console = console or Console()
+
+    console.print(
+        "DeepSeek Chat Shell. Type 'exit' or 'quit' to leave.",
+        style="bold cyan",
+    )
+    messages: list[dict[str, str]] = []
 
     while True:
         try:
-            prompt = input("You: ").strip()
+            with patch_stdout():
+                prompt = (await session.prompt_async(PROMPT)).strip()
         except (EOFError, KeyboardInterrupt):
-            print("\nBye.")
+            console.print("\nBye.", style="dim")
             return
 
         if not prompt or prompt.lower() in EXIT_COMMANDS:
-            print("Bye.")
+            console.print("Bye.", style="dim")
             return
 
         messages.append({"role": "user", "content": prompt})
+        started_reply = False
 
         try:
             stream = await client.chat.completions.create(
                 model=model,
-                messages=messages,
+                messages=list(messages),
                 stream=True,
             )
 
-            print("Assistant: ", end="", flush=True)
+            console.print("Assistant: ", style="bold green", end="")
+            started_reply = True
             reply = ""
             async for chunk in stream:
-                delta = chunk.choices[0].delta
-                if delta.content:
-                    print(delta.content, end="", flush=True)
-                    reply += delta.content
-            print()
+                content = chunk_content(chunk)
+                if content:
+                    console.print(content, end="", markup=False, highlight=False)
+                    reply += content
+            console.print()
 
             messages.append({"role": "assistant", "content": reply})
         except Exception as e:
             messages.pop()
-            print(f"Error: {e}")
+            if started_reply:
+                console.print()
+            console.print("Error: ", style="bold red", end="")
+            console.print(str(e), style="red", markup=False)
 
 
 async def main() -> None:

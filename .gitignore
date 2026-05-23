@@ -30,3 +30,7 @@ Thumbs.db
 
 # Local agent settings
 .claude/settings.local.json
+
+# Local chat history
+.deepseek-chat-history
+.code-agent-history
