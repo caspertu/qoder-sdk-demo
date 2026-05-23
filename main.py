@@ -1,53 +1,62 @@
-import anyio
+import asyncio
+import os
 
-from qoder_agent_sdk import (
-    AssistantMessage,
-    QoderAgentOptions,
-    QoderSDKClient,
-    ResultMessage,
-    TextBlock,
-    access_token_from_env,
-)
-
+from openai import AsyncOpenAI
 
 EXIT_COMMANDS = {"exit", "quit"}
 
 
-async def run_chat_shell(
-    client,
-    input_func=input,
-    output_func=print,
-):
-    output_func("Qoder Agent Shell. Type 'exit' or 'quit' to leave.")
+async def run_chat_shell(client: AsyncOpenAI, model: str = "deepseek-chat") -> None:
+    print("DeepSeek Chat Shell. Type 'exit' or 'quit' to leave.")
+    messages: list[dict] = []
 
     while True:
         try:
-            prompt = input_func("You: ").strip()
+            prompt = input("You: ").strip()
         except (EOFError, KeyboardInterrupt):
-            output_func("Bye.")
+            print("\nBye.")
             return
 
         if not prompt or prompt.lower() in EXIT_COMMANDS:
-            output_func("Bye.")
+            print("Bye.")
             return
 
-        await client.query(prompt)
+        messages.append({"role": "user", "content": prompt})
 
-        async for msg in client.receive_response():
-            if isinstance(msg, AssistantMessage):
-                for block in msg.content:
-                    if isinstance(block, TextBlock):
-                        output_func(f"Assistant: {block.text}")
-            elif isinstance(msg, ResultMessage) and msg.is_error:
-                output_func(f"Error: {msg.result or msg.subtype}")
+        try:
+            stream = await client.chat.completions.create(
+                model=model,
+                messages=messages,
+                stream=True,
+            )
+
+            print("Assistant: ", end="", flush=True)
+            reply = ""
+            async for chunk in stream:
+                delta = chunk.choices[0].delta
+                if delta.content:
+                    print(delta.content, end="", flush=True)
+                    reply += delta.content
+            print()
+
+            messages.append({"role": "assistant", "content": reply})
+        except Exception as e:
+            messages.pop()
+            print(f"Error: {e}")
 
 
-async def main():
-    options = QoderAgentOptions(auth=access_token_from_env())
+async def main() -> None:
+    api_key = os.environ.get("DEEPSEEK_API_KEY")
+    if not api_key:
+        raise SystemExit("DEEPSEEK_API_KEY environment variable is not set")
 
-    async with QoderSDKClient(options=options) as client:
-        await run_chat_shell(client)
+    client = AsyncOpenAI(
+        api_key=api_key,
+        base_url="https://api.deepseek.com",
+    )
+
+    await run_chat_shell(client)
 
 
 if __name__ == "__main__":
-    anyio.run(main)
+    asyncio.run(main())

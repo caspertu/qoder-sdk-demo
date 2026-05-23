@@ -1,44 +1,30 @@
 # qoder-sdk-demo
 
-这是一个最小化的 Qoder Agent SDK Python 示例项目。它提供一个命令行聊天 Shell，用于向 Qoder Agent 发送用户输入，并流式接收、打印 Assistant 的文本回复。
+基于 DeepSeek API 的命令行聊天 Shell，支持多轮对话和流式输出。
 
 ## 环境要求
 
 - Python 3.13+
 - uv
-- Qoder Personal Access Token
+- DeepSeek API Key（[在此申请](https://platform.deepseek.com)）
 
 ## 安装依赖
-
-项目使用 `uv.lock` 锁定依赖，进入项目目录后运行：
 
 ```bash
 uv sync
 ```
 
-主要运行时依赖：
+主要依赖：`openai>=1.0`（DeepSeek 兼容 OpenAI 接口）
 
-- `qoder-agent-sdk>=1.0.2`
+## 配置
 
-开发依赖：
-
-- `pytest>=8.0`
-
-## 配置认证
-
-当前代码通过 `access_token_from_env()` 读取访问令牌。默认环境变量名是：
+设置 API Key 环境变量：
 
 ```bash
-QODER_PERSONAL_ACCESS_TOKEN
+export DEEPSEEK_API_KEY="your-api-key"
 ```
 
-运行前先设置该变量：
-
-```bash
-export QODER_PERSONAL_ACCESS_TOKEN="your-personal-access-token"
-```
-
-不要把真实 token 写入源码或提交到版本库。
+不要将真实 Key 写入源码或提交到版本库。
 
 ## 运行
 
@@ -46,60 +32,43 @@ export QODER_PERSONAL_ACCESS_TOKEN="your-personal-access-token"
 uv run python main.py
 ```
 
-启动后会进入交互式命令行：
+启动后进入交互式命令行：
 
 ```text
-Qoder Agent Shell. Type 'exit' or 'quit' to leave.
+DeepSeek Chat Shell. Type 'exit' or 'quit' to leave.
+You: 你好
+Assistant: 你好！有什么我可以帮助你的吗？
 You:
 ```
 
-输入问题后，程序会把内容发送给 Qoder Agent，并打印返回的文本回复：
-
-```text
-Assistant: ...
-```
-
-以下输入会退出程序：
-
-- 空输入
-- `exit`
-- `quit`
-- EOF
-- Ctrl-C
+- 输入问题后按 Enter 发送，回复以流式方式逐字打印
+- 对话历史在整个会话内保留（多轮上下文）
+- 输入 `exit`、`quit`、空行、EOF 或 Ctrl-C 退出
 
 ## 代码结构
 
 ```text
 .
-├── main.py
-├── pyproject.toml
-├── uv.lock
+├── main.py          # 主程序
+├── pyproject.toml   # 项目配置与依赖
+├── uv.lock          # 锁定依赖版本
 └── README.md
 ```
 
 ### `main.py`
 
-- 创建 `QoderAgentOptions`，并通过环境变量配置认证。
-- 使用 `QoderSDKClient` 建立异步客户端会话。
-- 在 `run_chat_shell()` 中循环读取终端输入。
-- 调用 `client.query(prompt)` 发送用户 prompt。
-- 通过 `client.receive_response()` 异步接收消息。
-- 对 `AssistantMessage` 中的 `TextBlock` 打印文本内容。
-- 对错误类型的 `ResultMessage` 打印错误信息。
+- `main()`：读取 `DEEPSEEK_API_KEY`，初始化 `AsyncOpenAI` 客户端（指向 DeepSeek 端点）
+- `run_chat_shell()`：维护多轮消息列表，循环读取输入，调用 streaming API 并逐 token 打印；请求失败时撤回当前轮消息并打印错误，不中断会话
 
 ## 开发
-
-运行测试：
 
 ```bash
 uv run pytest
 ```
 
-当前项目还没有测试文件；如果要扩展示例，建议优先为 `run_chat_shell()` 添加基于 fake client、fake input/output 的单元测试。
+## 可扩展方向
 
-## 后续可扩展方向
-
-- 支持更多消息块类型的展示。
-- 增加会话参数配置，例如工作目录、系统提示词、最大轮次等。
-- 支持从 `.env` 或配置文件读取本地开发配置。
-- 增加测试覆盖和 CI 配置。
+- 支持通过命令行参数切换模型（`deepseek-chat` / `deepseek-reasoner`）
+- 支持系统提示词（system prompt）配置
+- 从 `.env` 文件读取配置
+- 添加单元测试（mock `AsyncOpenAI` client）
